@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -61,10 +63,11 @@ class _StudioHomePageState extends State<StudioHomePage> {
     final raw = prefs.getString('photo_template');
     if (raw != null) {
       try {
-        final map = jsonDecode(raw) as Map<String, dynamic>;
-        _template = PhotoTemplate.fromJson(map);
+        _template = PhotoTemplate.fromJson(
+          jsonDecode(raw) as Map<String, dynamic>,
+        );
       } catch (_) {
-        // Ignore invalid settings and use safe defaults.
+        // Invalid settings are ignored; the built-in 3x4 template is safe.
       }
     }
     _outputRoot = prefs.getString('output_root');
@@ -86,10 +89,13 @@ class _StudioHomePageState extends State<StudioHomePage> {
       withData: false,
     );
     if (result == null) return;
-    final existing = _jobs.map((j) => j.inputPath).toSet();
+    final existing = _jobs.map((job) => job.inputPath).toSet();
     final added = result.files
-        .where((f) => f.path != null && !existing.contains(f.path))
-        .map((f) => PhotoJob(inputPath: f.path!, fileName: f.name))
+        .where((file) => file.path != null && !existing.contains(file.path))
+        .map((file) => PhotoJob(
+              inputPath: file.path!,
+              fileName: file.name,
+            ))
         .toList();
     setState(() {
       _jobs.addAll(added);
@@ -108,7 +114,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
       if (entity is File && _isImage(entity.path)) files.add(entity);
     }
     files.sort((a, b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()));
-    final existing = _jobs.map((j) => j.inputPath).toSet();
+    final existing = _jobs.map((job) => job.inputPath).toSet();
     final added = <PhotoJob>[];
     for (final file in files) {
       if (existing.contains(file.path)) continue;
@@ -140,8 +146,8 @@ class _StudioHomePageState extends State<StudioHomePage> {
   }
 
   Future<String> _getOutputDirectory() async {
-    final root = _outputRoot ??
-        (await getApplicationDocumentsDirectory()).path;
+    final root =
+        _outputRoot ?? (await getApplicationDocumentsDirectory()).path;
     final directory = p.join(root, 'IDPhotoBatchStudio_Exports');
     await Directory(directory).create(recursive: true);
     return directory;
@@ -179,10 +185,13 @@ class _StudioHomePageState extends State<StudioHomePage> {
         }
         if (mounted) setState(() {});
       }
-      final done = _jobs.where((j) => j.status == PhotoJobStatus.done).length;
-      final review = _jobs.where((j) =>
-          j.status == PhotoJobStatus.review ||
-          j.status == PhotoJobStatus.failed).length;
+      final done =
+          _jobs.where((job) => job.status == PhotoJobStatus.done).length;
+      final review = _jobs
+          .where((job) =>
+              job.status == PhotoJobStatus.review ||
+              job.status == PhotoJobStatus.failed)
+          .length;
       setState(() => _message =
           'Selesai: $done berhasil • $review perlu diperiksa. Hasil: $output');
     } catch (error) {
@@ -199,17 +208,17 @@ class _StudioHomePageState extends State<StudioHomePage> {
       allowMultiple: false,
       withData: false,
     );
-    final path = result?.files.single.path;
-    if (path == null) return;
+    final imagePath = result?.files.single.path;
+    if (imagePath == null) return;
     setState(() => _message = 'Menganalisis foto contoh secara offline...');
     try {
       _template = await _processor.templateFromReference(
-        imagePath: path,
+        imagePath: imagePath,
         current: _template,
       );
       await _saveSettings();
-      setState(() => _message =
-          'Template komposisi berhasil diambil dari foto contoh.');
+      setState(() =>
+          _message = 'Template komposisi berhasil diambil dari foto contoh.');
     } catch (error) {
       setState(() => _message = 'Foto contoh tidak dapat dianalisis: $error');
     } finally {
@@ -229,6 +238,63 @@ class _StudioHomePageState extends State<StudioHomePage> {
     }
   }
 
+  Future<void> _editJob(PhotoJob job) async {
+    if (_busy) return;
+    final adjustment = await showModalBottomSheet<ManualCropAdjustment>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => ManualCropEditor(job: job),
+    );
+    if (adjustment == null) return;
+    final oldOutput = job.outputPath;
+    setState(() {
+      job.manualFaceCenterX = adjustment.centerX;
+      job.manualEyeY = adjustment.eyeY;
+      job.manualFaceHeight = adjustment.faceHeight;
+      job.error = null;
+    });
+
+    if (job.status == PhotoJobStatus.done ||
+        job.status == PhotoJobStatus.review ||
+        job.status == PhotoJobStatus.failed) {
+      await _reprocessJob(job, oldOutput: oldOutput);
+    }
+  }
+
+  Future<void> _reprocessJob(PhotoJob job, {String? oldOutput}) async {
+    setState(() {
+      _busy = true;
+      job.status = PhotoJobStatus.processing;
+      _message = 'Memperbarui crop: ${job.fileName}';
+    });
+    try {
+      final output = await _getOutputDirectory();
+      await _processor.initialize();
+      final newPath = await _processor.process(
+        job: job,
+        template: _template,
+        outputDirectory: output,
+      );
+      job.outputPath = newPath;
+      job.status = PhotoJobStatus.done;
+      job.error = null;
+      if (oldOutput != null && oldOutput != newPath) {
+        final oldFile = File(oldOutput);
+        if (await oldFile.exists()) await oldFile.delete();
+      }
+      _message = 'Crop manual berhasil diperbarui: ${job.fileName}';
+    } catch (error) {
+      job.status = error is FormatException
+          ? PhotoJobStatus.review
+          : PhotoJobStatus.failed;
+      job.error = error.toString();
+      _message = 'Foto perlu diperiksa: ${job.fileName}';
+    } finally {
+      await _processor.dispose();
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   void _clearQueue() {
     if (_busy) return;
     setState(() {
@@ -245,10 +311,14 @@ class _StudioHomePageState extends State<StudioHomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final done = _jobs.where((j) => j.status == PhotoJobStatus.done).length;
-    final review = _jobs.where((j) =>
-        j.status == PhotoJobStatus.review ||
-        j.status == PhotoJobStatus.failed).length;
+    final done =
+        _jobs.where((job) => job.status == PhotoJobStatus.done).length;
+    final review = _jobs
+        .where((job) =>
+            job.status == PhotoJobStatus.review ||
+            job.status == PhotoJobStatus.failed)
+        .length;
+    final processed = done + review;
     return Scaffold(
       appBar: AppBar(
         title: const Column(
@@ -275,7 +345,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                _heroCard(done),
+                _heroCard(processed),
                 const SizedBox(height: 14),
                 _templateCard(),
                 const SizedBox(height: 14),
@@ -328,7 +398,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Foto asli tidak diubah. Nama file siswa dan struktur subfolder kelas dipertahankan.',
+                  'Foto asli tidak diubah. Nama file siswa dan struktur subfolder kelas dipertahankan. Ketuk thumbnail untuk crop manual.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
@@ -340,7 +410,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
     );
   }
 
-  Widget _heroCard(int done) => Card(
+  Widget _heroCard(int processed) => Card(
         color: const Color(0xFF123E37),
         child: Padding(
           padding: const EdgeInsets.all(18),
@@ -372,7 +442,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
               if (_busy) ...[
                 const SizedBox(height: 12),
                 LinearProgressIndicator(
-                  value: _jobs.isEmpty ? null : done / _jobs.length,
+                  value: _jobs.isEmpty ? null : processed / _jobs.length,
                   backgroundColor: Colors.white24,
                   color: const Color(0xFF9DE3C9),
                 ),
@@ -396,7 +466,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<String>(
-                      value: PhotoTemplate.presets.any((item) =>
+                      initialValue: PhotoTemplate.presets.any((item) =>
                               item.widthCm == _template.widthCm &&
                               item.heightCm == _template.heightCm)
                           ? PhotoTemplate.presets
@@ -419,10 +489,10 @@ class _StudioHomePageState extends State<StudioHomePage> {
                       ],
                       onChanged: _busy
                           ? null
-                          : (value) {
-                              if (value == null) return;
+                          : (selected) {
+                              if (selected == null) return;
                               final preset = PhotoTemplate.presets
-                                  .where((item) => item.name == value);
+                                  .where((item) => item.name == selected);
                               if (preset.isNotEmpty) {
                                 setState(() {
                                   _template = _template.copyWith(
@@ -433,6 +503,8 @@ class _StudioHomePageState extends State<StudioHomePage> {
                                   );
                                 });
                                 _saveSettings();
+                              } else {
+                                _editTemplate();
                               }
                             },
                     ),
@@ -451,8 +523,10 @@ class _StudioHomePageState extends State<StudioHomePage> {
                 ],
               ),
               const SizedBox(height: 8),
-              Text('Resolusi cetak: ${_template.dpi} DPI',
-                  style: Theme.of(context).textTheme.bodySmall),
+              Text(
+                '${_template.dpi} DPI • ${_template.outputFormat.toUpperCase()}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
@@ -507,7 +581,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
                 )
               else
                 SizedBox(
-                  height: 270,
+                  height: 280,
                   child: GridView.builder(
                     itemCount: _jobs.length,
                     gridDelegate:
@@ -519,53 +593,57 @@ class _StudioHomePageState extends State<StudioHomePage> {
                     ),
                     itemBuilder: (context, index) {
                       final job = _jobs[index];
-                      return Container(
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                              color: Theme.of(context).dividerColor),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  Image.file(
-                                    File(job.outputPath ?? job.inputPath),
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) =>
-                                        const Icon(Icons.broken_image),
-                                  ),
-                                  Align(
-                                    alignment: Alignment.topRight,
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(5),
-                                      child: _statusIcon(job.status),
+                      return InkWell(
+                        onTap: _busy ? null : () => _editJob(job),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                                color: Theme.of(context).dividerColor),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(
+                            children: [
+                              Expanded(
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Image.file(
+                                      File(job.outputPath ?? job.inputPath),
+                                      fit: BoxFit.cover,
+                                      errorBuilder:
+                                          (context, error, stackTrace) =>
+                                              const Icon(Icons.broken_image),
                                     ),
-                                  ),
-                                ],
+                                    Align(
+                                      alignment: Alignment.topRight,
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(5),
+                                        child: _statusIcon(job.status),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.all(5),
-                              child: Text(
-                                p.basenameWithoutExtension(job.fileName),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontSize: 11, fontWeight: FontWeight.w600),
+                              Padding(
+                                padding: const EdgeInsets.all(5),
+                                child: Text(
+                                  p.basenameWithoutExtension(job.fileName),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600),
+                                ),
                               ),
-                            ),
-                            if (job.status == PhotoJobStatus.review ||
-                                job.status == PhotoJobStatus.failed)
-                              TextButton(
-                                onPressed: () => _showJobError(job),
-                                child: const Text('Periksa',
-                                    style: TextStyle(fontSize: 11)),
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 4),
+                                child: Text('Edit crop',
+                                    style: TextStyle(
+                                        fontSize: 10, color: Colors.blueGrey)),
                               ),
-                          ],
+                            ],
+                          ),
                         ),
                       );
                     },
@@ -616,21 +694,6 @@ class _StudioHomePageState extends State<StudioHomePage> {
       child: Icon(icon, size: 15, color: color),
     );
   }
-
-  void _showJobError(PhotoJob job) {
-    showDialog<void>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(job.fileName),
-        content: Text(job.error ?? 'Foto perlu diperiksa secara manual.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Tutup')),
-        ],
-      ),
-    );
-  }
 }
 
 class TemplateEditor extends StatefulWidget {
@@ -643,11 +706,24 @@ class TemplateEditor extends StatefulWidget {
 
 class _TemplateEditorState extends State<TemplateEditor> {
   late PhotoTemplate value;
+  late final TextEditingController _widthController;
+  late final TextEditingController _heightController;
 
   @override
   void initState() {
     super.initState();
     value = widget.template;
+    _widthController =
+        TextEditingController(text: value.widthCm.toString());
+    _heightController =
+        TextEditingController(text: value.heightCm.toString());
+  }
+
+  @override
+  void dispose() {
+    _widthController.dispose();
+    _heightController.dispose();
+    super.dispose();
   }
 
   @override
@@ -663,19 +739,65 @@ class _TemplateEditorState extends State<TemplateEditor> {
                 const Text('Atur komposisi foto',
                     style:
                         TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 16),
-                _slider('Tinggi kepala dalam foto', value.headHeightFraction,
-                    0.35, 0.78, (v) {
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _widthController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: const InputDecoration(
+                          labelText: 'Lebar (cm)',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _heightController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: const InputDecoration(
+                          labelText: 'Tinggi (cm)',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                _slider('Tinggi kepala dalam foto',
+                    value.headHeightFraction, 0.35, 0.78, (v) {
                   value = value.copyWith(headHeightFraction: v);
                 }),
-                _slider('Posisi garis mata dari atas', value.eyeLineFraction,
-                    0.20, 0.60, (v) {
+                _slider('Posisi garis mata dari atas',
+                    value.eyeLineFraction, 0.20, 0.60, (v) {
                   value = value.copyWith(eyeLineFraction: v);
                 }),
                 _slider('Pusat wajah horizontal', value.centerXFraction,
                     0.20, 0.80, (v) {
                   value = value.copyWith(centerXFraction: v);
                 }),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: value.outputFormat,
+                  decoration: const InputDecoration(
+                    labelText: 'Format hasil',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'jpg', child: Text('JPG')),
+                    DropdownMenuItem(value: 'png', child: Text('PNG')),
+                  ],
+                  onChanged: (format) {
+                    if (format != null) {
+                      setState(
+                          () => value = value.copyWith(outputFormat: format));
+                    }
+                  },
+                ),
                 const SizedBox(height: 8),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -697,7 +819,33 @@ class _TemplateEditorState extends State<TemplateEditor> {
                   ),
                 const SizedBox(height: 18),
                 FilledButton(
-                  onPressed: () => Navigator.pop(context, value),
+                  onPressed: () {
+                    final width =
+                        double.tryParse(_widthController.text.replaceAll(',', '.'));
+                    final height =
+                        double.tryParse(_heightController.text.replaceAll(',', '.'));
+                    if (width == null ||
+                        height == null ||
+                        width <= 0 ||
+                        height <= 0 ||
+                        width > 30 ||
+                        height > 45) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                            content: Text(
+                                'Ukuran custom harus lebih dari 0 dan maksimal 30 × 45 cm.')),
+                      );
+                      return;
+                    }
+                    Navigator.pop(
+                      context,
+                      value.copyWith(
+                        name: 'Custom',
+                        widthCm: width,
+                        heightCm: height,
+                      ),
+                    );
+                  },
                   style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(48)),
                   child: const Text('SIMPAN TEMPLATE'),
@@ -734,5 +882,114 @@ class _TemplateEditorState extends State<TemplateEditor> {
         selected: value.backgroundColor == color,
         onSelected: (_) =>
             setState(() => value = value.copyWith(backgroundColor: color)),
+      );
+}
+
+class ManualCropAdjustment {
+  const ManualCropAdjustment({
+    required this.centerX,
+    required this.eyeY,
+    required this.faceHeight,
+  });
+  final double centerX;
+  final double eyeY;
+  final double faceHeight;
+}
+
+class ManualCropEditor extends StatefulWidget {
+  const ManualCropEditor({super.key, required this.job});
+  final PhotoJob job;
+
+  @override
+  State<ManualCropEditor> createState() => _ManualCropEditorState();
+}
+
+class _ManualCropEditorState extends State<ManualCropEditor> {
+  late double centerX;
+  late double eyeY;
+  late double faceHeight;
+
+  @override
+  void initState() {
+    super.initState();
+    centerX = widget.job.manualFaceCenterX ?? 0.5;
+    eyeY = widget.job.manualEyeY ?? 0.40;
+    faceHeight = widget.job.manualFaceHeight ?? 0.28;
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+              20, 18, 20, MediaQuery.viewInsetsOf(context).bottom + 24),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Batch Review • Crop manual',
+                    style:
+                        TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                Text(widget.job.fileName,
+                    style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(height: 12),
+                Center(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.file(
+                      File(widget.job.inputPath),
+                      height: 190,
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stackTrace) =>
+                          const Icon(Icons.broken_image, size: 48),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _manualSlider('Pusat wajah horizontal', centerX, 0.10, 0.90,
+                    (v) => setState(() => centerX = v)),
+                _manualSlider('Posisi mata dari atas foto', eyeY, 0.10, 0.90,
+                    (v) => setState(() => eyeY = v)),
+                _manualSlider('Tinggi kepala terhadap foto', faceHeight, 0.08,
+                    0.80, (v) => setState(() => faceHeight = v)),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: () => Navigator.pop(
+                    context,
+                    ManualCropAdjustment(
+                      centerX: centerX,
+                      eyeY: eyeY,
+                      faceHeight: faceHeight,
+                    ),
+                  ),
+                  style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48)),
+                  child: const Text('SIMPAN & GUNAKAN CROP MANUAL'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Widget _manualSlider(String label, double current, double min, double max,
+          ValueChanged<double> update) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(label)),
+              Text('${(current * 100).round()}%'),
+            ],
+          ),
+          Slider(
+            value: current.clamp(min, max).toDouble(),
+            min: min,
+            max: max,
+            onChanged: update,
+          ),
+        ],
       );
 }
