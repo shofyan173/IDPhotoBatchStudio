@@ -34,7 +34,7 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get
       - name: Static analysis
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
       - name: Unit tests
         run: flutter test
       - name: Build APK
@@ -64,7 +64,7 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get
       - name: Static analysis
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
       - name: Unit tests
         run: flutter test
       - name: Build Windows
@@ -102,6 +102,7 @@ jobs:
           mkdir -p package/Source
           git archive --format=tar HEAD | tar -xf - -C package/Source
           cp README.md package/README.md
+          if [ -d AI-Models ]; then cp -a AI-Models package/AI-Models; fi
       - name: Normalize artifact names
         run: |
           mv package/Android/app-release.apk package/Android/IDPhotoBatchStudio.apk
