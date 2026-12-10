@@ -5,13 +5,14 @@ Offline-first batch ID-photo editor for Android and Windows.
 ## Core scope
 - Local face detection, facial landmarks and person segmentation; no cloud AI API.
 - Import multiple images or recursively import a class folder.
-- 2×3, 3×4, 4×6 cm presets at 300 DPI.
-- Automatic face/eye-line crop and manual numeric composition controls.
-- Reference-photo analysis to populate composition ratios.
-- Optional solid-color background replacement.
+- 2×3, 3×4, 4×6 cm presets plus custom dimensions.
+- 300-DPI pixel dimensions, configurable numeric composition and reference-photo analysis.
+- Automatic face/eye-line crop with manual per-photo crop anchors.
+- Optional solid-color background replacement using local person segmentation.
 - Sequential batch processing with per-file success/review/failure states.
+- Batch Review lets the operator adjust a missed or poorly positioned face and reprocess only that image.
 - Preserve original filenames and class subfolders.
-- Export JPG into a separate output folder; originals are never overwritten.
+- Export JPG or PNG into a separate output folder; originals are never overwritten.
 - Duplicate output names receive a numbered suffix.
 
 ## Build requirements
@@ -30,6 +31,6 @@ Offline-first batch ID-photo editor for Android and Windows.
 The Windows release folder includes required runtime DLLs; do not distribute the EXE alone. GitHub Actions builds both platforms and assembles them with the source into IDPhotoBatchStudio.zip.
 
 ## Quality notes
-- A missing face detection is marked for review; it is never force-cropped.
+- A missing face detection is marked for review; manual crop anchors can be set before retrying.
 - The batch worker processes one source image at a time to bound memory.
 - Print-sheet layout, sharpening and color correction are optional follow-up modules, not part of the core processing path.
