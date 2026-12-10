@@ -9,6 +9,7 @@ class PhotoTemplate {
     required this.centerXFraction,
     this.replaceBackground = false,
     this.backgroundColor = 0xFFFFFFFF,
+    this.outputFormat = 'jpg',
   });
 
   final String name;
@@ -20,6 +21,7 @@ class PhotoTemplate {
   final double centerXFraction;
   final bool replaceBackground;
   final int backgroundColor;
+  final String outputFormat;
 
   int get pixelWidth => (widthCm / 2.54 * dpi).round();
   int get pixelHeight => (heightCm / 2.54 * dpi).round();
@@ -34,6 +36,7 @@ class PhotoTemplate {
     double? centerXFraction,
     bool? replaceBackground,
     int? backgroundColor,
+    String? outputFormat,
   }) => PhotoTemplate(
     name: name ?? this.name,
     widthCm: widthCm ?? this.widthCm,
@@ -44,6 +47,7 @@ class PhotoTemplate {
     centerXFraction: centerXFraction ?? this.centerXFraction,
     replaceBackground: replaceBackground ?? this.replaceBackground,
     backgroundColor: backgroundColor ?? this.backgroundColor,
+    outputFormat: outputFormat ?? this.outputFormat,
   );
 
   Map<String, Object?> toJson() => {
@@ -53,6 +57,7 @@ class PhotoTemplate {
     'centerXFraction': centerXFraction,
     'replaceBackground': replaceBackground,
     'backgroundColor': backgroundColor,
+    'outputFormat': outputFormat,
   };
 
   factory PhotoTemplate.fromJson(Map<String, Object?> json) => PhotoTemplate(
@@ -65,6 +70,7 @@ class PhotoTemplate {
     centerXFraction: (json['centerXFraction'] as num?)?.toDouble() ?? 0.5,
     replaceBackground: json['replaceBackground'] as bool? ?? false,
     backgroundColor: (json['backgroundColor'] as num?)?.toInt() ?? 0xFFFFFFFF,
+    outputFormat: json['outputFormat'] as String? ?? 'jpg',
   );
 
   static const presets = <PhotoTemplate>[
