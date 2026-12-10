@@ -35,8 +35,8 @@ jobs:
         run: flutter pub get
       - name: Static analysis
         run: flutter analyze --no-fatal-infos
-      - name: Unit tests
-        run: flutter test
+      - name: Template sanity check
+        run: dart run tool/sanity_check.dart
       - name: Build APK
         run: flutter build apk --release
       - uses: actions/upload-artifact@v4
@@ -65,8 +65,8 @@ jobs:
         run: flutter pub get
       - name: Static analysis
         run: flutter analyze --no-fatal-infos
-      - name: Unit tests
-        run: flutter test
+      - name: Template sanity check
+        run: dart run tool/sanity_check.dart
       - name: Build Windows
         run: flutter build windows --release
       - name: Install Inno Setup
