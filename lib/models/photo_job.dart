@@ -8,7 +8,10 @@ class PhotoJob {
   PhotoJobStatus status = PhotoJobStatus.waiting;
   String? outputPath;
   String? error;
-  double? manualCenterX;
-  double? manualEyeLine;
-  double? manualHeadHeight;
+
+  // Manual crop anchors are fractions of the source image dimensions.
+  // When set, these anchors can rescue a photo that automatic detection misses.
+  double? manualFaceCenterX;
+  double? manualEyeY;
+  double? manualFaceHeight;
 }
