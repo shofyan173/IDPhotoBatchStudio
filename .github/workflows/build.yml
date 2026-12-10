@@ -1,0 +1,118 @@
+name: Build ID Photo Batch Studio
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Generate Android runner
+        run: flutter create --platforms=android --org com.shofyan173.idphotobatchstudio .
+      - name: Set Android minimum SDK to 26
+        shell: bash
+        run: |
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 26/' android/app/build.gradle.kts
+          elif [ -f android/app/build.gradle ]; then
+            sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 26/' android/app/build.gradle
+          fi
+      - name: Resolve dependencies
+        run: flutter pub get
+      - name: Static analysis
+        run: flutter analyze
+      - name: Unit tests
+        run: flutter test
+      - name: Build APK
+        run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+  windows:
+    name: Windows desktop
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Generate Windows runner
+        run: flutter create --platforms=windows --org com.shofyan173.idphotobatchstudio .
+      - name: Resolve dependencies
+        run: flutter pub get
+      - name: Static analysis
+        run: flutter analyze
+      - name: Unit tests
+        run: flutter test
+      - name: Build Windows
+        run: flutter build windows --release
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-and-portable
+          path: |
+            dist/IDPhotoBatchStudio-Setup.exe
+            build/windows/x64/runner/Release/**
+          if-no-files-found: error
+
+  package:
+    name: Assemble one ZIP
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: package/Android
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer-and-portable
+          path: package/Windows
+      - name: Include source and documentation
+        run: |
+          mkdir -p package/Source
+          git archive --format=tar HEAD | tar -xf - -C package/Source
+          cp README.md package/README.md
+      - name: Normalize artifact names
+        run: |
+          mv package/Android/app-release.apk package/Android/IDPhotoBatchStudio.apk
+          mkdir -p package/Windows/Portable
+          if [ -d package/Windows/build/windows/x64/runner/Release ]; then
+            cp -a package/Windows/build/windows/x64/runner/Release/. package/Windows/Portable/
+            rm -rf package/Windows/build
+          fi
+          mkdir -p package/Windows/Installer
+          if [ -f package/Windows/dist/IDPhotoBatchStudio-Setup.exe ]; then
+            mv package/Windows/dist/IDPhotoBatchStudio-Setup.exe package/Windows/Installer/
+            rm -rf package/Windows/dist
+          fi
+      - name: Create single ZIP
+        run: |
+          cd package
+          zip -qr ../IDPhotoBatchStudio.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IDPhotoBatchStudio
+          path: IDPhotoBatchStudio.zip
+          if-no-files-found: error
