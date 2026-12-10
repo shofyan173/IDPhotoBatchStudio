@@ -21,6 +21,8 @@ jobs:
           channel: stable
       - name: Generate Android runner
         run: flutter create --platforms=android --org com.shofyan173.idphotobatchstudio .
+      - name: Remove generated sample test
+        run: rm -f test/widget_test.dart
       - name: Set Android minimum SDK to 26
         shell: bash
         run: |
@@ -55,6 +57,10 @@ jobs:
           channel: stable
       - name: Generate Windows runner
         run: flutter create --platforms=windows --org com.shofyan173.idphotobatchstudio .
+      - name: Remove generated sample test
+        shell: pwsh
+        run: |
+          if (Test-Path 'test/widget_test.dart') { Remove-Item 'test/widget_test.dart' -Force }
       - name: Resolve dependencies
         run: flutter pub get
       - name: Static analysis
